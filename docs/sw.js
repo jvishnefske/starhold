@@ -28,7 +28,10 @@ self.addEventListener('fetch', e => {
     // stale-while-revalidate: open instantly, pick up new versions on the next launch
     e.respondWith(caches.open(VERSION).then(async cache => {
       const hit = await cache.match(req, {ignoreSearch: req.mode === 'navigate'}) || (req.mode === 'navigate' ? await cache.match('index.html') : null);
-      const net = fetch(req).then(res => { if (res.ok) store(cache, req.mode === 'navigate' ? 'index.html' : req, res); return res; }).catch(() => hit);
+      const net = fetch(req).then(res => {
+        if (res.ok) store(cache, req.mode === 'navigate' ? 'index.html' : req, res);
+        return res;
+      }).catch(() => hit);
       return hit || net;
     }));
   } else if (FONT_HOSTS.includes(url.hostname)){
