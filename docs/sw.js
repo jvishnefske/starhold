@@ -9,12 +9,17 @@ self.addEventListener('install', e => {
   // no skipWaiting here: the page shows "Update ready" and the player chooses when to reload
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)));
 });
-self.addEventListener('message', e => { if (e.data?.t === 'skip') self.skipWaiting(); });
+self.addEventListener('message', e => {
+  if (e.origin !== self.location.origin) return;   // only our own pages may ask for the update
+  if (e.data?.t === 'skip') self.skipWaiting();
+});
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
     .then(keys => Promise.all(keys.filter(k => k !== VERSION && k !== FONTS).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
+// Cache a copy in the background. A failed write (storage full) only means the next load asks the network again.
+const store = (cache, key, res) => { cache.put(key, res.clone()).catch(err => console.warn('not cached:', err)); };
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
@@ -23,7 +28,7 @@ self.addEventListener('fetch', e => {
     // stale-while-revalidate: open instantly, pick up new versions on the next launch
     e.respondWith(caches.open(VERSION).then(async cache => {
       const hit = await cache.match(req, {ignoreSearch: req.mode === 'navigate'}) || (req.mode === 'navigate' ? await cache.match('index.html') : null);
-      const net = fetch(req).then(res => { if (res.ok) cache.put(req.mode === 'navigate' ? 'index.html' : req, res.clone()); return res; }).catch(() => hit);
+      const net = fetch(req).then(res => { if (res.ok) store(cache, req.mode === 'navigate' ? 'index.html' : req, res); return res; }).catch(() => hit);
       return hit || net;
     }));
   } else if (FONT_HOSTS.includes(url.hostname)){
@@ -31,7 +36,7 @@ self.addEventListener('fetch', e => {
       const hit = await cache.match(req);
       if (hit) return hit;
       const res = await fetch(req);
-      if (res.ok || res.type === 'opaque') cache.put(req, res.clone());
+      if (res.ok || res.type === 'opaque') store(cache, req, res);
       return res;
     }));
   }
